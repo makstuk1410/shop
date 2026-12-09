@@ -3,13 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Zarządzanie Cukiernią</title>
+    <title>Chlebowy — Oferta Świąteczna</title>
     <style>
         :root {
             --bg: #f4f6fb;
             --card: #ffffff;
-            --accent: #3b82f6;
-            --accent-2: #10b981;
+            --accent: #9e3f3b;
+            --accent-2: #426448;
             --text: #1f2937;
             --muted: #6b7280;
             --danger: #ef4444;
@@ -20,7 +20,7 @@
         body {
             margin: 0;
             font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-            background: linear-gradient(135deg, #eef2ff 0%, #e0f2fe 100%);
+            background: linear-gradient(135deg, #f3eadc 0%, #e5d4ba 100%);
             color: var(--text);
         }
         .page { max-width: 1200px; margin: 0 auto; padding: 24px; }
@@ -58,6 +58,14 @@
         .search-results div { padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; cursor: pointer; }
         .search-results div:hover { border-color: var(--accent); }
         .empty { color: var(--muted); font-size: 14px; }
+        @media (max-width: 600px) {
+            .page { padding: 12px; }
+            .grid { grid-template-columns: minmax(0, 1fr); }
+            header > div, .product-row, .customer-row { flex-wrap: wrap; gap: 12px; }
+            .flex { flex-wrap: wrap; }
+            th, td { padding: 6px; overflow-wrap: anywhere; }
+            .order-row { grid-template-columns: minmax(0, 1fr) 65px 60px; }
+        }
     </style>
 </head>
 <body>
@@ -65,11 +73,11 @@
     <header>
         <div style="display:flex; justify-content:space-between; align-items:center;">
             <div>
-                <h1>🍰 Chlebowy</h1>
+                <h1>Chlebowy · Oferta Świąteczna</h1><p>Odbiór zamówień: 23.12 do 19:00 · 24.12 do 12:00</p>
             </div>
             <div class="flex" style="gap:8px;">
-                <button id="btn23" onclick="switchDate('23.12')" style="padding:12px 20px;">03.04</button>
-                <button id="btn24" onclick="switchDate('24.12')" style="padding:12px 20px;" class="btn-ghost">04.04</button>
+                <button id="btn23" onclick="switchDate('23.12')" style="padding:12px 20px;">23.12 · do 19:00</button>
+                <button id="btn24" onclick="switchDate('24.12')" style="padding:12px 20px;" class="btn-ghost">24.12 · do 12:00</button>
             </div>
         </div>
     </header>
@@ -158,6 +166,13 @@
 </div>
 
 <script>
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
+}
+window.addEventListener('unhandledrejection', event => {
+    event.preventDefault();
+    alert(event.reason?.message || 'Błąd połączenia. Spróbuj ponownie.');
+});
 let currentCustomerId = null;
 let productsCache = [];
 let currentDeliveryDate = '23.12';
@@ -170,6 +185,9 @@ window.addEventListener('load', () => {
 });
 
 function switchDate(date) {
+    closeCustomerModal();
+    closeAddCustomerModal();
+    document.getElementById('searchResults').innerHTML = '';
     currentDeliveryDate = date;
     updateDateButtons();
     loadProducts();
@@ -195,12 +213,18 @@ function api(url, options={}) {
         const separator = url.includes('?') ? '&' : '?';
         url = `${url}${separator}delivery_date=${encodeURIComponent(currentDeliveryDate)}`;
     }
-    return fetch(url, options).then(r => r.json());
+    return fetch(url, options).then(async r => {
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || 'Nie udało się wykonać operacji');
+        return data;
+    });
 }
 
 function loadProducts() {
+    const requestedDate = currentDeliveryDate;
     api('/products').then(data => {
-        productsCache = data;
+        if (requestedDate !== currentDeliveryDate) return;
+        productsCache = data.filter(p => p.active);
         renderProducts(data);
         populateProductSelects();
     });
@@ -217,13 +241,15 @@ function renderProducts(products) {
         const row = document.createElement('div');
         row.className = 'product-row';
         const qty = p.total_quantity !== undefined ? p.total_quantity : 0;
-        row.innerHTML = `<span>${p.name}</span><span class="badge">${qty} szt.</span>`;
+        row.innerHTML = `<span>${escapeHtml(p.name)}${p.active ? '' : ' (oferta archiwalna)'}<br><small>${Number(p.price).toFixed(2)} zł</small></span><span class="badge">${qty} szt.</span>`;
         box.appendChild(row);
     });
 }
 
 function loadCustomers() {
+    const requestedDate = currentDeliveryDate;
     api('/customers').then(data => {
+        if (requestedDate !== currentDeliveryDate) return;
         const tbody = document.getElementById('customersTableBody');
         tbody.innerHTML = '';
         if (!data.length) {
@@ -233,8 +259,8 @@ function loadCustomers() {
         data.forEach(c => {
             const tr = document.createElement('tr');
             tr.innerHTML = `
-                <td>${c.name}</td>
-                <td>${c.phone}</td>
+                <td>${escapeHtml(c.name)}</td>
+                <td>${escapeHtml(c.phone)}</td>
                 <td>
                     <div class="flex" style="gap:6px;">
                         <button class="btn-success" onclick="openCustomerModal(${c.id})">Szczegóły</button>
@@ -247,7 +273,9 @@ function loadCustomers() {
 }
 
 function loadCustomerStatus() {
+    const requestedDate = currentDeliveryDate;
     api('/customers/status').then(data => {
+        if (requestedDate !== currentDeliveryDate) return;
         const pDiv = document.getElementById('pendingCustomers');
         const dDiv = document.getElementById('deliveredCustomers');
         pDiv.innerHTML = '';
@@ -257,14 +285,14 @@ function loadCustomerStatus() {
         data.pending.forEach(c => {
             const el = document.createElement('div');
             el.className = 'customer-row';
-            el.innerHTML = `<div><strong>${c.name}</strong><div class="muted">${c.phone}</div></div><span class="pill status-pending">${c.pending_quantity} szt.</span>`;
+            el.innerHTML = `<div><strong>${escapeHtml(c.name)}</strong><div class="muted">${escapeHtml(c.phone)}</div></div><span class="pill status-pending">${c.pending_quantity} szt.</span>`;
             el.onclick = () => openCustomerModal(c.id);
             pDiv.appendChild(el);
         });
         data.delivered.forEach(c => {
             const el = document.createElement('div');
             el.className = 'customer-row';
-            el.innerHTML = `<div><strong>${c.name}</strong><div class="muted">${c.phone}</div></div><span class="pill status-done">0 szt.</span>`;
+            el.innerHTML = `<div><strong>${escapeHtml(c.name)}</strong><div class="muted">${escapeHtml(c.phone)}</div></div><span class="pill status-done">0 szt.</span>`;
             el.onclick = () => openCustomerModal(c.id);
             dDiv.appendChild(el);
         });
@@ -272,9 +300,11 @@ function loadCustomerStatus() {
 }
 
 function searchCustomers() {
+    const requestedDate = currentDeliveryDate;
     const q = document.getElementById('searchInput').value.trim();
     if (!q) { document.getElementById('searchResults').innerHTML=''; return; }
     api(`/search?q=${encodeURIComponent(q)}`).then(data => {
+        if (requestedDate !== currentDeliveryDate) return;
         const box = document.getElementById('searchResults');
         box.innerHTML = '';
         if (!data.length) { box.innerHTML = '<div class="empty">Brak wyników</div>'; return; }
@@ -322,10 +352,11 @@ function submitAddCustomer(e) {
 function openCustomerModal(id) {
     currentCustomerId = id;
     api(`/customer/${id}`).then(data => {
+        if (currentCustomerId !== id) return;
         const box = document.getElementById('customerDetails');
         box.innerHTML = '';
         const info = document.createElement('div');
-        info.innerHTML = `<strong>${data.name}</strong><div class="muted">${data.phone}</div>`;
+        info.innerHTML = `<strong>${escapeHtml(data.name)}</strong><div class="muted">${escapeHtml(data.phone)}</div>`;
         box.appendChild(info);
         
         // Notatki
@@ -333,7 +364,7 @@ function openCustomerModal(id) {
         notesBox.style.cssText = 'margin-top:12px; padding:10px; background:#f0f9ff; border:1px solid #bae6fd; border-radius:8px;';
         notesBox.innerHTML = `
             <div style="font-weight:600; margin-bottom:6px;">Notatki:</div>
-            <textarea id="customerNotes" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font-size:14px; font-family:inherit; min-height:60px;">${data.notes || ''}</textarea>
+            <textarea id="customerNotes" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font-size:14px; font-family:inherit; min-height:60px;">${escapeHtml(data.notes || '')}</textarea>
             <button class="btn" style="margin-top:6px;" onclick="saveNotes()">Zapisz notatki</button>
         `;
         box.appendChild(notesBox);
@@ -357,7 +388,7 @@ function openCustomerModal(id) {
                 row.className = 'product-row';
                 const deliveredClass = o.delivered ? 'status-done' : 'status-pending';
                 const itemTotal = (o.price * o.quantity).toFixed(2);
-                row.innerHTML = `<div>${o.name} — <strong>${o.quantity}</strong> szt. × ${o.price} zł = <strong>${itemTotal} zł</strong></div>
+                row.innerHTML = `<div>${escapeHtml(o.name)} — <strong>${o.quantity}</strong> szt. × ${o.price} zł = <strong>${itemTotal} zł</strong></div>
                     <div class="flex" style="gap:6px;">
                         <span class="pill ${deliveredClass}">${o.delivered ? 'Odebrane' : 'Do odbioru'}</span>
                         <button class="btn-success" ${o.delivered ? 'disabled' : ''} onclick="markDelivered(${o.id})">Oznacz jako odebrane</button>
@@ -379,13 +410,15 @@ function closeCustomerModal() { document.getElementById('customerModal').style.d
 function populateProductSelects() {
     const selects = document.querySelectorAll('.product-select');
     selects.forEach(sel => {
+        const selected = sel.value;
         sel.innerHTML = '';
         productsCache.forEach(p => {
             const opt = document.createElement('option');
             opt.value = p.id;
-            opt.textContent = p.name;
+            opt.textContent = `${p.name} — ${Number(p.price).toFixed(2)} zł`;
             sel.appendChild(opt);
         });
+        if (selected) sel.value = selected;
     });
 }
 
@@ -398,7 +431,7 @@ function addOrderRow(productId=null, qty=1) {
     productsCache.forEach(p => {
         const opt = document.createElement('option');
         opt.value = p.id;
-        opt.textContent = p.name;
+        opt.textContent = `${p.name} — ${Number(p.price).toFixed(2)} zł`;
         sel.appendChild(opt);
     });
     if (productId) sel.value = productId;
@@ -418,8 +451,9 @@ function addOrdersToCustomer() {
     const items = rows.map(r => {
         const sel = r.querySelector('select');
         const qty = r.querySelector('input');
-        return { product_id: parseInt(sel.value), quantity: parseInt(qty.value) };
-    }).filter(it => it.product_id && it.quantity > 0);
+        return { product_id: parseInt(sel.value), quantity: Number(qty.value) };
+    });
+    if (items.some(it => !it.product_id || !Number.isInteger(it.quantity) || it.quantity < 1)) { alert('Podaj poprawny produkt i całkowitą ilość większą od zera'); return; }
     if (!items.length) { alert('Dodaj przynajmniej jedną pozycję'); return; }
     api(`/customer/${currentCustomerId}/add-orders`, {
         method: 'POST',
@@ -431,7 +465,7 @@ function addOrdersToCustomer() {
         loadCustomers();
         loadCustomerStatus();
         loadProducts();
-    }).catch(() => alert('Błąd połączenia'));
+    }).catch(error => alert(error.message));
 }
 
 function saveNotes() {
