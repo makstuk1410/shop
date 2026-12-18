@@ -21,6 +21,24 @@ class OfferTests(unittest.TestCase):
     def setUp(self):
         self.client = app.test_client()
 
+    def test_entry(self):
+        pid = self.client.get('/products').json[0]['id']
+        first = dict(name='A', phone='500 111 222', items=[dict(product_id=pid, quantity=3)])
+        second = dict(first, name='B', phone='500111223')
+        def send(rows):
+            return self.client.post('/customers/bulk', json=dict(delivery_date='23.12', rows=rows))
+        self.assertEqual(send([first, dict(second, items=[])]).status_code, 400)
+        self.assertEqual(send([first, dict(second, phone='+48500111222')]).status_code, 409)
+        self.assertEqual(send([first, second]).json['inserted'], 2)
+        self.assertEqual(send([first, second]).status_code, 409)
+        response = self.client.post('/customer/add', json=dict(first, delivery_date='24.12'))
+        detail = self.client.get('/customer/' + str(response.json['id'])).json
+        self.assertEqual(detail['orders'][0]['quantity'], 3)
+        for day in ['23.12', '24.12']:
+            for customer in self.client.get('/customers?delivery_date='+day).json:
+                if customer['phone'] in (first['phone'], second['phone']):
+                    self.client.delete('/customer/' + str(customer['id']) + '/delete')
+
     def test_migration(self):
         init_db()
         products = self.client.get('/products?delivery_date=24.12').json

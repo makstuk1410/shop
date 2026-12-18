@@ -110,7 +110,7 @@ def validate_request():
 
 @app.route('/')
 def index():
-    return render_template('index.html')
+    return render_template('index.html', offer_names=[name for _, name, _ in OFFER])
 
 @app.route('/customers', methods=['GET'])
 def get_customers():
@@ -124,22 +124,73 @@ def get_customers():
 
 @app.route('/customer/add', methods=['POST'])
 def add_customer():
-    data = request.json
-    name = data.get('name')
-    phone = data.get('phone')
-    delivery_date = data.get('delivery_date', '23.12')
-    notes = data.get('notes', '')
-    
-    if not name or not phone:
-        return jsonify({'error': 'Imię i telefon są wymagane'}), 400
-    
-    if not isinstance(name, str) or not isinstance(phone, str) or not name.strip() or not phone.strip() or not isinstance(notes, str):
-        return jsonify(error='Nieprawidłowe dane klienta'), 400
+    return save_customers([request.json], single=True)
+
+
+@app.post('/customers/bulk')
+def bulk_customers():
+    return save_customers(request.json.get('rows'), single=False)
+
+
+def phone_key(phone):
+    digits = ''.join(c for c in phone if c.isdecimal())
+    return digits[-9:] if len(digits) in (11, 13) and digits[:-9] in ('48', '0048') else digits
+
+
+def save_customers(rows, single):
+    day = request.json.get('delivery_date')
+    if single and day is None:
+        day = '23.12'
+    if not day or not isinstance(rows, list) or not rows:
+        return jsonify(error='Wybierz dzień i dodaj klientów.'), 400
+
     with get_db() as conn:
-        cursor = conn.cursor()
-        cursor.execute('INSERT INTO customers (name, phone, delivery_date, notes) VALUES (%s, %s, %s, %s) RETURNING id', (name.strip(), phone.strip(), delivery_date, notes))
-        customer_id = cursor.fetchone()[0]
-    return jsonify(id=customer_id, name=name.strip(), phone=phone.strip(), delivery_date=delivery_date, notes=notes)
+        # Serialize duplicate checks for the same pickup day across workers.
+        conn.execute('SELECT pg_advisory_xact_lock(8135, %s)', (int(day[:2]),))
+        phones = {phone_key(r[0]) for r in conn.execute(
+            'SELECT phone FROM customers WHERE delivery_date = %s', (day,))}
+        prices = dict(conn.execute('SELECT id, price FROM products WHERE active FOR SHARE').fetchall())
+        validated = []
+        for number, row in enumerate(rows, 1):
+            if isinstance(row, dict) and type(row.get('line')) is int:
+                number = row['line']
+            prefix = f'Wiersz {number}: ' if not single else ''
+            if not isinstance(row, dict) or not all(isinstance(row.get(k, ''), str) for k in ('name', 'phone', 'notes')):
+                return jsonify(error=prefix + 'Nieprawidłowe dane.'), 400
+            name = row.get('name', '').strip()
+            phone = row.get('phone', '').strip()
+            key = phone_key(phone)
+            if not name or not key:
+                return jsonify(error=prefix + 'Podaj imię i telefon.'), 400
+            if key in phones:
+                return jsonify(error=prefix + f'Telefon {phone} już występuje w dniu {day}. Sprawdź klientów i tabelę.'), 409
+            phones.add(key)
+            items = row.get('items', [])
+            if not isinstance(items, list) or (not items and not single):
+                return jsonify(error=prefix + 'Dodaj produkty.'), 400
+            order = {}
+            try:
+                for item in items:
+                    pid = positive_int(item['product_id'])
+                    if pid not in prices or pid in order:
+                        raise ValueError()
+                    order[pid] = positive_int(item['quantity'])
+            except (TypeError, KeyError, ValueError):
+                return jsonify(error=prefix + 'Sprawdź produkt i ilość.'), 400
+            validated.append((name, phone, row.get('notes', ''), order))
+
+        for name, phone, notes, order in validated:
+            customer_id = conn.execute(
+                'INSERT INTO customers (name, phone, delivery_date, notes) VALUES (%s, %s, %s, %s) RETURNING id',
+                (name, phone, day, notes)).fetchone()[0]
+            if order:
+                conn.cursor().executemany(
+                    'INSERT INTO orders (customer_id, product_id, quantity, delivery_date, unit_price) VALUES (%s,%s,%s,%s,%s)',
+                    [(customer_id, pid, qty, day, prices[pid]) for pid, qty in order.items()])
+    if single:
+        return jsonify(id=customer_id, name=name, phone=phone, delivery_date=day, notes=notes)
+    return jsonify(inserted=len(validated))
+
 
 @app.route('/customer/<int:customer_id>/update', methods=['PUT'])
 def update_customer(customer_id):

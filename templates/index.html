@@ -67,6 +67,7 @@
             .order-row { grid-template-columns: minmax(0, 1fr) 65px 60px; }
         }
     </style>
+<link rel="stylesheet" href="/static/entry.css">
 </head>
 <body>
 <div class="page">
@@ -82,6 +83,7 @@
         </div>
     </header>
 
+    <button class="btn-success" style="margin-bottom:16px" onclick="openEntry(true)">Zamówienia zbiorcze</button>
     <div class="grid">
         <div class="card">
             <h2>📊 Produkty (suma nieodebranych)</h2>
@@ -101,7 +103,7 @@
     <div class="card" style="margin-bottom:16px;">
         <div class="flex" style="justify-content: space-between; align-items: center;">
             <h2>👥 Klienci</h2>
-            <button onclick="openAddCustomerModal()">➕ Dodaj nowego klienta</button>
+            <button onclick="openEntry(false)">+ Dodaj nowego klienta</button>
         </div>
         <div class="grid" style="margin-top:10px;">
             <div>
@@ -124,31 +126,25 @@
     </div>
 </div>
 
-<!-- Modal Dodaj klienta -->
-<div id="addCustomerModal" class="modal-backdrop">
-    <div class="modal">
-        <span class="close" onclick="closeAddCustomerModal()">✕</span>
-        <h3>Dodaj klienta</h3>
-        <div id="addCustomerAlert"></div>
-        <form onsubmit="submitAddCustomer(event)">
-            <div class="stack">
-                <div>
-                    <label>Imię</label>
-                    <input id="customerName" class="input" required />
-                </div>
-                <div>
-                    <label>Telefon</label>
-                    <input id="customerPhone" class="input" required />
-                </div>
-                <div class="flex" style="justify-content:flex-end;">
-                    <button type="button" class="btn-ghost" onclick="closeAddCustomerModal()">Anuluj</button>
-                    <button type="submit">Dodaj</button>
-                </div>
+<dialog id="entry">
+    <form id="entryForm">
+        <div class="flex">
+            <h2 id="entryTitle"></h2>
+            <strong id="entryDay"></strong>
+            <button type="button" class="btn-ghost" id="entryClose">Zamknij</button>
+        </div>
+        <fieldset id="entryFields">
+            <p id="entryHelp"></p>
+            <div id="sheet"><table><thead></thead><tbody></tbody><tfoot></tfoot></table></div>
+            <div class="flex">
+                <button type="button" class="btn-ghost" id="moreRows">+ Dodaj klienta</button>
+                <strong id="entrySummary"></strong>
+                <button class="btn-success" id="entrySave">Zapisz wszystko</button>
             </div>
-        </form>
-    </div>
-</div>
-
+        </fieldset>
+        <div id="entryError" role="alert"></div>
+    </form>
+</dialog>
 <!-- Modal Szczegóły klienta -->
 <div id="customerModal" class="modal-backdrop">
     <div class="modal">
@@ -186,7 +182,7 @@ window.addEventListener('load', () => {
 
 function switchDate(date) {
     closeCustomerModal();
-    closeAddCustomerModal();
+    if (entry.open) return;
     document.getElementById('searchResults').innerHTML = '';
     currentDeliveryDate = date;
     updateDateButtons();
@@ -314,38 +310,6 @@ function searchCustomers() {
             div.onclick = () => openCustomerModal(c.id);
             box.appendChild(div);
         });
-    });
-}
-
-function openAddCustomerModal() {
-    document.getElementById('addCustomerModal').style.display = 'flex';
-    document.getElementById('customerName').value = '';
-    document.getElementById('customerPhone').value = '';
-    document.getElementById('addCustomerAlert').innerHTML = '';
-}
-function closeAddCustomerModal() { document.getElementById('addCustomerModal').style.display = 'none'; }
-function submitAddCustomer(e) {
-    e.preventDefault();
-    const name = document.getElementById('customerName').value.trim();
-    const phone = document.getElementById('customerPhone').value.trim();
-    const alertDiv = document.getElementById('addCustomerAlert');
-    api('/customer/add', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, phone, delivery_date: currentDeliveryDate })
-    }).then(data => {
-        if (data.error) {
-            alertDiv.innerHTML = `<div style="color:#b91c1c; padding:6px 8px;">${data.error}</div>`;
-        } else {
-            alertDiv.innerHTML = `<div style="color:#166534; padding:6px 8px;">Dodano klienta.</div>`;
-            setTimeout(() => {
-                closeAddCustomerModal();
-                loadCustomers();
-                loadCustomerStatus();
-            }, 600);
-        }
-    }).catch(() => {
-        alertDiv.innerHTML = `<div style="color:#b91c1c; padding:6px 8px;">Błąd połączenia</div>`;
     });
 }
 
@@ -509,11 +473,13 @@ function deleteCustomer(id) {
 }
 
 window.onclick = function(e) {
-    const addM = document.getElementById('addCustomerModal');
+
     const custM = document.getElementById('customerModal');
-    if (e.target === addM) closeAddCustomerModal();
+
     if (e.target === custM) closeCustomerModal();
 };
 </script>
+<script>const offerNames = {{ offer_names|tojson }};</script>
+<script src="/static/entry.js"></script>
 </body>
 </html>
