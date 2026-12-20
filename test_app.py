@@ -39,6 +39,18 @@ class OfferTests(unittest.TestCase):
                 if customer['phone'] in (first['phone'], second['phone']):
                     self.client.delete('/customer/' + str(customer['id']) + '/delete')
 
+    def test_phone_edit(self):
+        product = self.client.get('/products').json[0]
+        data = dict(name='Edit', phone='500000001', notes='Test', delivery_date='24.12',
+                    items=[dict(product_id=product['id'], quantity=2)])
+        customer = self.client.post('/customer/add', json=data).json['id']
+        url = f'/customer/{customer}'
+        before = self.client.get(url).json
+        for phone, code in [(' ', 400), ('123', 409), ('+48 500 000 001', 200), ('500000002', 200)]:
+            self.assertEqual(self.client.put(url+'/phone', json={'phone': phone}).status_code, code)
+        self.assertEqual(self.client.get(url).json, dict(before, phone='500000002'))
+        self.client.delete(url+'/delete')
+
     def test_migration(self):
         init_db()
         products = self.client.get('/products?delivery_date=24.12').json

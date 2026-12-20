@@ -320,7 +320,40 @@ function openCustomerModal(id) {
         const box = document.getElementById('customerDetails');
         box.innerHTML = '';
         const info = document.createElement('div');
-        info.innerHTML = `<strong>${escapeHtml(data.name)}</strong><div class="muted">${escapeHtml(data.phone)}</div>`;
+        info.innerHTML = `<strong>${escapeHtml(data.name)}</strong>
+            <form class="stack" style="margin-top:10px">
+                <label for="editPhone">Telefon</label>
+                <div class="flex">
+                    <input class="input" type="tel" id="editPhone" required style="flex:1;min-width:120px">
+                    <button type="submit">Zapisz numer</button>
+                </div>
+                <span role="status"></span>
+            </form>`;
+        const phone = info.querySelector('input');
+        const status = info.querySelector('[role="status"]');
+        const save = info.querySelector('button');
+        phone.value = data.phone;
+        phone.oninput = () => { status.textContent = ''; };
+        info.querySelector('form').onsubmit = async event => {
+            event.preventDefault();
+            if (save.disabled) return;
+            save.disabled = phone.readOnly = true;
+            try {
+                const result = await api(`/customer/${id}/phone`, {
+                    method: 'PUT', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({phone: phone.value})
+                });
+                phone.value = result.phone;
+                status.textContent = 'Numer zapisany.';
+                loadCustomers();
+                loadCustomerStatus();
+                searchCustomers();
+            } catch (error) {
+                status.textContent = error.message;
+            } finally {
+                save.disabled = phone.readOnly = false;
+            }
+        };
         box.appendChild(info);
         
         // Notatki

@@ -192,6 +192,28 @@ def save_customers(rows, single):
     return jsonify(inserted=len(validated))
 
 
+@app.put('/customer/<int:customer_id>/phone')
+def update_phone(customer_id):
+    phone = request.json.get('phone')
+    if not isinstance(phone, str) or not phone_key(phone):
+        return jsonify(error='Podaj numer telefonu.'), 400
+    phone = phone.strip()
+    with get_db() as conn:
+        customer = conn.execute('SELECT delivery_date FROM customers WHERE id = %s FOR UPDATE',
+                                (customer_id,)).fetchone()
+        if not customer:
+            return jsonify(error='Nie znaleziono klienta.'), 404
+        day = customer[0]
+        conn.execute('SELECT pg_advisory_xact_lock(8135, %s)', (int(day[:2]),))
+        others = conn.execute('SELECT phone FROM customers WHERE delivery_date = %s AND id <> %s',
+                              (day, customer_id))
+        key = phone_key(phone)
+        if any(phone_key(row[0]) == key for row in others):
+            return jsonify(error=f'Inny klient ma już ten numer na {day}.'), 409
+        conn.execute('UPDATE customers SET phone = %s WHERE id = %s', (phone, customer_id))
+    return jsonify(phone=phone)
+
+
 @app.route('/customer/<int:customer_id>/update', methods=['PUT'])
 def update_customer(customer_id):
     data = request.json
